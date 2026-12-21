@@ -368,3 +368,14 @@ body {
   font-size: 0.75rem;
   color: var(--muted);
 }
+
+/* ── Main Layout ─────────────────────────────────────────────────────────── */
+
+.container {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 22px 16px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
