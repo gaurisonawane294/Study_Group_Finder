@@ -1,0 +1,327 @@
+// Study Group Finder frontend logic.
+// Strictly uses plain fetch() and safe DOM APIs (createElement / textContent).
+// Never uses innerHTML with user text.
+
+"use strict";
+
+const state = {
+  user: null,
+  filter: "all",
+  subject: "",
+  sort: "newest",
+  groups: [],
+  subjects: [],
+  stats: {
+    total_groups: 0,
+    total_open_seats: 0,
+    joined_count: 0,
+    leading_count: 0,
+    open_groups_count: 0,
+  },
+  editingGroupId: null,
+  pendingConfirmAction: null,
+  searchTimer: null,
+  refreshTimer: null,
+};
+
+// ── Short DOM helpers ───────────────────────────────────────────────────────
+
+const $ = (id) => document.getElementById(id);
+
+function makeEl(tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== undefined && text !== null) el.textContent = String(text);
+  return el;
+}
+
+function showAlert(el, message) {
+  if (!message) {
+    el.hidden = true;
+    el.textContent = "";
+    return;
+  }
+  el.textContent = message;
+  el.hidden = false;
+}
+
+function showToast(message, type = "info") {
+  const container = $("toast-container");
+  const toast = makeEl("div", `toast is-${type}`, message);
+  container.appendChild(toast);
+  window.setTimeout(() => toast.remove(), 3200);
+}
+
+function setSyncStatus(connected, label) {
+  const pill = $("sync-status");
+  const text = $("sync-label");
+  pill.classList.toggle("is-error", !connected);
+  text.textContent = label;
+}
+
+function formatTimeNow() {
+  return new Date().toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
+
+
+// ── API helper (fetch wrapper) ──────────────────────────────────────────────
+
+async function api(path, options = {}) {
+  const fetchOptions = {
+    method: options.method || "GET",
+    credentials: "same-origin",
+    headers: {},
+  };
+  if (options.body !== undefined) {
+    fetchOptions.headers["Content-Type"] = "application/json";
+    fetchOptions.body = JSON.stringify(options.body);
+  }
+
+  let response;
+  try {
+    response = await fetch(path, fetchOptions);
+  } catch {
+    setSyncStatus(false, "Offline");
+    throw new Error("Cannot reach the server. Check that backend/server.py is running.");
+  }
+
+  let data = {};
+  try {
+    data = await response.json();
+  } catch {
+    data = {};
+  }
+
+  if (response.status === 401 && !options.allowUnauthorized) {
+    handleSignedOut();
+    throw new Error(data.error || "Please log in again.");
+  }
+
+  if (!response.ok) {
+    throw new Error(data.error || `Request failed (${response.status}).`);
+  }
+
+  return data;
+}
+
+// ── View switching ──────────────────────────────────────────────────────────
+
+function handleSignedIn(user) {
+  state.user = user;
+  $("auth-view").hidden = true;
+  $("app-view").hidden = false;
+  $("user-name").textContent = user.name;
+  $("user-email").textContent = user.email;
+  showAlert($("auth-error"), "");
+
+  startAutoRefresh();
+  loadGroups();
+}
+
+function handleSignedOut() {
+  state.user = null;
+  stopAutoRefresh();
+  $("app-view").hidden = true;
+  $("auth-view").hidden = false;
+  $("groups-grid").replaceChildren();
+  closeAllDialogs();
+}
+
+function startAutoRefresh() {
+  stopAutoRefresh();
+  state.refreshTimer = window.setInterval(() => {
+    if (state.user && !document.hidden) {
+      loadGroups({ silent: true });
+    }
+  }, 15000);
+}
+
+function stopAutoRefresh() {
+  if (state.refreshTimer !== null) {
+    window.clearInterval(state.refreshTimer);
+    state.refreshTimer = null;
+  }
+}
+
+function closeAllDialogs() {
+  for (const id of ["edit-dialog", "members-dialog", "confirm-dialog"]) {
+    const dialog = $(id);
+    if (dialog && dialog.open) dialog.close();
+  }
+}
+
+function setAuthTab(mode) {
+  const isLogin = mode === "login";
+  $("tab-login").classList.toggle("is-active", isLogin);
+  $("tab-login").setAttribute("aria-selected", String(isLogin));
+  $("tab-register").classList.toggle("is-active", !isLogin);
+  $("tab-register").setAttribute("aria-selected", String(!isLogin));
+  $("login-form").hidden = !isLogin;
+  $("register-form").hidden = isLogin;
+  showAlert($("auth-error"), "");
+}
+
+function setCreateOpen(open) {
+  const wrap = $("create-form-wrap");
+  const toggle = $("toggle-create-btn");
+  wrap.hidden = !open;
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.textContent = open ? "Hide Form" : "+ New Group";
+  if (open) {
+    $("create-name").focus();
+  } else {
+    showAlert($("create-error"), "");
+  }
+}
+
+
+function renderStats() {
+  const s = state.stats;
+  $("stat-total").textContent = String(s.total_groups);
+  $("stat-seats").textContent = String(s.total_open_seats);
+  $("stat-joined").textContent = String(s.joined_count);
+  $("stat-leading").textContent = String(s.leading_count);
+
+  $("count-all").textContent = String(s.total_groups);
+  $("count-open").textContent = String(s.open_groups_count);
+  $("count-joined").textContent = String(s.joined_count);
+  $("count-leading").textContent = String(s.leading_count);
+}
+
+function renderSubjectChips() {
+  const row = $("subject-chips");
+  row.replaceChildren();
+  if (state.subjects.length === 0) return;
+
+  const activeLower = state.subject.trim().toLowerCase();
+  for (const subject of state.subjects) {
+    const isActive = activeLower !== "" && activeLower === subject.toLowerCase();
+    const chip = makeEl("button", isActive ? "subject-chip is-active" : "subject-chip", subject);
+    chip.type = "button";
+    chip.addEventListener("click", () => {
+      const next = isActive ? "" : subject;
+      state.subject = next;
+      $("search-input").value = next;
+      $("search-clear").hidden = !next;
+      loadGroups();
+    });
+    row.appendChild(chip);
+  }
+}
+
+function buildGroupCard(group) {
+  const card = makeEl("article", "group-card");
+
+  // Top badges row
+  const top = makeEl("div", "card-top");
+  top.appendChild(makeEl("span", "subject-badge", group.subject));
+  if (group.is_leader) {
+    top.appendChild(makeEl("span", "role-badge is-leader", "You lead"));
+  } else if (group.is_member) {
+    top.appendChild(makeEl("span", "role-badge is-joined", "Joined"));
+  }
+  card.appendChild(top);
+
+  // Title & metadata
+  card.appendChild(makeEl("h3", "group-title", group.name));
+  const meta = makeEl("div", "group-meta");
+  meta.appendChild(makeEl("span", "", `Schedule: ${group.meeting_time}`));
+  meta.appendChild(makeEl("span", "", `Leader: ${group.leader_name}`));
+  card.appendChild(meta);
+
+  // Seat capacity bar
+  const capacity = makeEl("div", "capacity-wrap");
+  const labelRow = makeEl("div", "capacity-label");
+  labelRow.appendChild(
+    makeEl("span", "", `${group.member_count} / ${group.seats} seats filled`)
+  );
+  const isFull = group.seats_left === 0;
+  labelRow.appendChild(
+    makeEl(
+      "span",
+      isFull ? "is-full" : "",
+      isFull ? "Full" : `${group.seats_left} left`
+    )
+  );
+  const track = makeEl("div", "capacity-track");
+  const fillPercent = Math.min(100, Math.round((group.member_count / group.seats) * 100));
+  const fillClass = isFull
+    ? "capacity-fill is-full"
+    : fillPercent >= 75
+    ? "capacity-fill is-almost"
+    : "capacity-fill";
+  const fill = makeEl("div", fillClass);
+  fill.style.width = `${fillPercent}%`;
+  track.appendChild(fill);
+  capacity.append(labelRow, track);
+  card.appendChild(capacity);
+
+  // Card action buttons
+  const actions = makeEl("div", "card-actions");
+
+  const membersBtn = makeEl("button", "btn btn-ghost btn-sm", "Members");
+  membersBtn.type = "button";
+  membersBtn.addEventListener("click", () => openMembersDialog(group));
+  actions.appendChild(membersBtn);
+
+  if (group.is_leader) {
+    const editBtn = makeEl("button", "btn btn-outline btn-sm", "Edit");
+    editBtn.type = "button";
+    editBtn.addEventListener("click", () => openEditDialog(group));
+    actions.appendChild(editBtn);
+
+    const deleteBtn = makeEl("button", "btn btn-danger-outline btn-sm btn-main", "Delete");
+    deleteBtn.type = "button";
+    deleteBtn.addEventListener("click", () => confirmDeleteGroup(group));
+    actions.appendChild(deleteBtn);
+  } else if (group.is_member) {
+    const leaveBtn = makeEl("button", "btn btn-outline btn-sm btn-main", "Leave");
+    leaveBtn.type = "button";
+    leaveBtn.addEventListener("click", () => confirmLeaveGroup(group));
+    actions.appendChild(leaveBtn);
+  } else if (isFull) {
+    const fullBtn = makeEl("button", "btn btn-outline btn-sm btn-main", "Full");
+    fullBtn.type = "button";
+    fullBtn.disabled = true;
+    actions.appendChild(fullBtn);
+  } else {
+    const joinBtn = makeEl("button", "btn btn-primary btn-sm btn-main", "Join");
+    joinBtn.type = "button";
+    joinBtn.addEventListener("click", () => joinGroup(group, joinBtn));
+    actions.appendChild(joinBtn);
+  }
+
+  card.appendChild(actions);
+  return card;
+}
+
+function renderGroups() {
+  const grid = $("groups-grid");
+  const empty = $("empty-state");
+  grid.replaceChildren();
+
+  if (state.groups.length === 0) {
+    const hasFilters = state.subject.trim() !== "" || state.filter !== "all";
+    $("empty-title").textContent = hasFilters
+      ? "No matching study groups"
+      : "No study groups yet";
+    $("empty-text").textContent = hasFilters
+      ? "Try clearing your subject search or switching to the All tab."
+      : "Create the first study group so your classmates can join.";
+    const actionBtn = $("empty-action-btn");
+    actionBtn.textContent = hasFilters ? "Reset Filters" : "Create a Group";
+    actionBtn.dataset.mode = hasFilters ? "reset" : "create";
+    empty.hidden = false;
+    return;
+  }
+
+  empty.hidden = true;
+  for (const group of state.groups) {
+    grid.appendChild(buildGroupCard(group));
+  }
+}
