@@ -1,8 +1,3 @@
-"""Study Group Finder backend using Python's built-in http.server and sqlite3.
-
-Serves only the frontend/ folder so backend code and study_groups.db cannot be
-downloaded. All SQL queries use parameterized placeholders (?).
-"""
 
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
