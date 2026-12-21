@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Study Group Finder</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Toast notification area for instant API feedback -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- ── Auth View (shown when logged out) ──────────────────────────────── -->
+  <main id="auth-view" class="auth-shell">
+    <section class="auth-card" aria-labelledby="auth-heading">
+      <div class="brand-lockup">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <div>
+          <h1 id="auth-heading" class="brand-title">Study Group Finder</h1>
+          <p class="brand-subtitle">Find classmates, share subjects, and reserve a seat.</p>
+        </div>
+      </div>
+
+      <div class="segmented" role="tablist" aria-label="Account access">
+        <button id="tab-login" class="segmented-btn is-active" type="button" role="tab" aria-selected="true">
+          Log In
+        </button>
+        <button id="tab-register" class="segmented-btn" type="button" role="tab" aria-selected="false">
+          Register
+        </button>
+      </div>
+
+      <div id="auth-error" class="alert alert-error" role="alert" hidden></div>
+
+      <!-- Login Form -->
+      <form id="login-form" class="stack-form" novalidate>
+        <label class="field">
+          <span>Email</span>
+          <input id="login-email" type="email" autocomplete="email" placeholder="you@college.edu" required>
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input id="login-password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
+        </label>
+        <button id="login-submit" class="btn btn-primary btn-block" type="submit">Log In</button>
+      </form>
+
+      <!-- Register Form -->
+      <form id="register-form" class="stack-form" novalidate hidden>
+        <label class="field">
+          <span>Full Name</span>
+          <input id="reg-name" type="text" autocomplete="name" placeholder="e.g. Asha Patel" minlength="2" maxlength="60" required>
+        </label>
+        <label class="field">
+          <span>Email</span>
+          <input id="reg-email" type="email" autocomplete="email" placeholder="you@college.edu" maxlength="120" required>
+        </label>
+        <label class="field">
+          <span>Password (min. 6 characters)</span>
+          <input id="reg-password" type="password" autocomplete="new-password" placeholder="Create a password" minlength="6" maxlength="128" required>
+        </label>
+        <button id="register-submit" class="btn btn-primary btn-block" type="submit">Create Account</button>
+      </form>
+    </section>
+  </main>
+
+  <!-- ── App View (shown when logged in) ────────────────────────────────── -->
+  <div id="app-view" class="app-shell" hidden>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand-inline">
+          <span class="brand-mark brand-mark-sm" aria-hidden="true">S</span>
+          <span class="topbar-title">Study Group Finder</span>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="sync-pill" id="sync-status" title="Live connection status with the Python server">
+            <span class="sync-dot" aria-hidden="true"></span>
+            <span id="sync-label">Connected</span>
+          </div>
+          <button id="refresh-btn" class="btn btn-ghost btn-sm" type="button" title="Refresh groups from database">
+            Refresh
+          </button>
+          <div class="user-pill">
+            <span id="user-name" class="user-pill-name"></span>
+            <span id="user-email" class="user-pill-email"></span>
+          </div>
+          <button id="logout-btn" class="btn btn-outline btn-sm" type="button">Log Out</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Live Dashboard Stats -->
+      <section class="stats-grid" aria-label="Study group summary">
+        <article class="stat-card">
+          <p class="stat-label">Total Groups</p>
+          <p id="stat-total" class="stat-value">0</p>
+        </article>
+        <article class="stat-card">
+          <p class="stat-label">Open Seats</p>
+          <p id="stat-seats" class="stat-value">0</p>
+        </article>
+        <article class="stat-card">
+          <p class="stat-label">My Joined</p>
+          <p id="stat-joined" class="stat-value">0</p>
+        </article>
+        <article class="stat-card">
+          <p class="stat-label">Created by Me</p>
+          <p id="stat-leading" class="stat-value">0</p>
+        </article>
+      </section>
+
+      <!-- Create Group Panel -->
+      <section class="panel" aria-labelledby="create-heading">
+        <div class="panel-header">
+          <div>
+            <h2 id="create-heading" class="panel-title">Create a Study Group</h2>
+            <p class="panel-subtitle">You automatically become the leader and take the first seat.</p>
+          </div>
+          <button id="toggle-create-btn" class="btn btn-primary btn-sm" type="button" aria-expanded="false" aria-controls="create-form-wrap">
+            + New Group
+          </button>
+        </div>
+
+        <div id="create-form-wrap" class="create-wrap" hidden>
+          <div id="create-error" class="alert alert-error" role="alert" hidden></div>
+          <form id="create-form" class="create-grid" novalidate>
+            <label class="field">
+              <span>Group Name</span>
+              <input id="create-name" type="text" placeholder="e.g. Midterm Calc Prep" minlength="3" maxlength="80" required>
+            </label>
+            <label class="field">
+              <span>Subject</span>
+              <input id="create-subject" type="text" placeholder="e.g. Mathematics" minlength="2" maxlength="50" required>
+            </label>
+            <label class="field">
+              <span>Day and Time</span>
+              <input id="create-time" type="text" placeholder="e.g. Mon &amp; Wed, 5:00 PM" minlength="3" maxlength="80" required>
+            </label>
+            <label class="field">
+              <span>Total Seats</span>
+              <input id="create-seats" type="number" min="1" max="100" value="5" required>
+            </label>
+            <div class="create-actions">
+              <button id="create-submit" class="btn btn-primary" type="submit">Create Group</button>
+              <button id="create-cancel" class="btn btn-ghost" type="button">Cancel</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- Filter, Search & Sort Controls -->
+      <section class="controls-bar" aria-label="Filter and search study groups">
+        <div class="filter-tabs" role="tablist" aria-label="Group view filter">
+          <button class="filter-tab is-active" type="button" data-filter="all" role="tab" aria-selected="true">
+            All <span id="count-all" class="tab-badge">0</span>
+          </button>
+          <button class="filter-tab" type="button" data-filter="open" role="tab" aria-selected="false">
+            Open Seats <span id="count-open" class="tab-badge">0</span>
+          </button>
+          <button class="filter-tab" type="button" data-filter="joined" role="tab" aria-selected="false">
+            My Joined <span id="count-joined" class="tab-badge">0</span>
+          </button>
+          <button class="filter-tab" type="button" data-filter="leading" role="tab" aria-selected="false">
+            Created by Me <span id="count-leading" class="tab-badge">0</span>
+          </button>
+        </div>
+
+        <div class="search-row">
+          <div class="search-box">
+            <input id="search-input" type="search" placeholder="Search by subject..." aria-label="Search by subject">
+            <button id="search-clear" class="btn btn-ghost btn-sm" type="button" hidden>Clear</button>
+          </div>
+          <label class="sort-wrap">
+            <span class="sr-only">Sort groups</span>
+            <select id="sort-select" aria-label="Sort groups">
+              <option value="newest">Sort: Newest</option>
+              <option value="seats_desc">Sort: Most open seats</option>
+              <option value="seats_asc">Sort: Fewest open seats</option>
+              <option value="subject">Sort: Subject (A–Z)</option>
+            </select>
+          </label>
+        </div>
+
+        <!-- Subject quick-filter chips (populated live from SQLite) -->
+        <div id="subject-chips" class="chip-row" aria-label="Quick subject filters"></div>
+      </section>
+
+      <!-- Inline list error banner -->
+      <div id="list-error" class="alert alert-error" role="alert" hidden></div>
+
+      <!-- Group Cards Grid -->
+      <section aria-live="polite">
+        <div id="groups-grid" class="groups-grid"></div>
+
+        <!-- Empty State -->
+        <div id="empty-state" class="empty-state" hidden>
+          <div class="empty-icon" aria-hidden="true">?</div>
+          <h3 id="empty-title" class="empty-title">No study groups yet</h3>
+          <p id="empty-text" class="empty-text">Create the first study group so your classmates can join.</p>
+          <button id="empty-action-btn" class="btn btn-primary btn-sm" type="button">Create a Group</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ── Edit Group Dialog ──────────────────────────────────────────────── -->
+  <dialog id="edit-dialog" class="dialog">
+    <div class="dialog-header">
+      <h2 class="dialog-title">Edit Study Group</h2>
+      <button id="edit-close" class="btn btn-ghost btn-sm" type="button" aria-label="Close">Close</button>
+    </div>
+    <div id="edit-error" class="alert alert-error" role="alert" hidden></div>
+    <form id="edit-form" class="stack-form" novalidate>
+      <label class="field">
+        <span>Group Name</span>
+        <input id="edit-name" type="text" minlength="3" maxlength="80" required>
+      </label>
+      <label class="field">
+        <span>Subject</span>
+        <input id="edit-subject" type="text" minlength="2" maxlength="50" required>
+      </label>
+      <label class="field">
+        <span>Day and Time</span>
+        <input id="edit-time" type="text" minlength="3" maxlength="80" required>
+      </label>
+      <label class="field">
+        <span>Total Seats</span>
+        <input id="edit-seats" type="number" min="1" max="100" required>
+      </label>
+      <div class="dialog-actions">
+        <button id="edit-cancel" class="btn btn-ghost" type="button">Cancel</button>
+        <button id="edit-submit" class="btn btn-primary" type="submit">Save Changes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ── Members Dialog ─────────────────────────────────────────────────── -->
+  <dialog id="members-dialog" class="dialog">
+    <div class="dialog-header">
+      <div>
+        <h2 id="members-title" class="dialog-title">Group Members</h2>
+        <p id="members-subtitle" class="dialog-subtitle"></p>
+      </div>
+      <button id="members-close" class="btn btn-ghost btn-sm" type="button" aria-label="Close">Close</button>
+    </div>
+    <div id="members-error" class="alert alert-error" role="alert" hidden></div>
+    <ul id="members-list" class="members-list"></ul>
+  </dialog>
+
+  <!-- ── Confirm Dialog (Delete / Leave) ────────────────────────────────── -->
+  <dialog id="confirm-dialog" class="dialog dialog-sm">
+    <div class="dialog-header">
+      <h2 id="confirm-title" class="dialog-title">Please confirm</h2>
+    </div>
+    <p id="confirm-message" class="confirm-text"></p>
+    <div class="dialog-actions">
+      <button id="confirm-cancel" class="btn btn-ghost" type="button">Cancel</button>
+      <button id="confirm-ok" class="btn btn-danger" type="button">Confirm</button>
+    </div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
