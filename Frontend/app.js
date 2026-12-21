@@ -435,3 +435,214 @@ async function openMembersDialog(group) {
     showAlert($("members-error"), err.message);
   }
 }
+
+// ── Event listeners ─────────────────────────────────────────────────────────
+
+function bindEvents() {
+  // Auth tabs
+  $("tab-login").addEventListener("click", () => setAuthTab("login"));
+  $("tab-register").addEventListener("click", () => setAuthTab("register"));
+
+  // Login submit
+  $("login-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const btn = $("login-submit");
+    btn.disabled = true;
+    showAlert($("auth-error"), "");
+    try {
+      const data = await api("/api/login", {
+        method: "POST",
+        allowUnauthorized: true,
+        body: {
+          email: $("login-email").value.trim(),
+          password: $("login-password").value,
+        },
+      });
+      $("login-form").reset();
+      handleSignedIn(data.user);
+      showToast(`Welcome back, ${data.user.name}!`, "success");
+    } catch (err) {
+      showAlert($("auth-error"), err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // Register submit
+  $("register-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const btn = $("register-submit");
+    btn.disabled = true;
+    showAlert($("auth-error"), "");
+    try {
+      const data = await api("/api/register", {
+        method: "POST",
+        allowUnauthorized: true,
+        body: {
+          name: $("reg-name").value.trim(),
+          email: $("reg-email").value.trim(),
+          password: $("reg-password").value,
+        },
+      });
+      $("register-form").reset();
+      handleSignedIn(data.user);
+      showToast(`Account created! Hi, ${data.user.name}.`, "success");
+    } catch (err) {
+      showAlert($("auth-error"), err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // Logout & manual refresh
+  $("logout-btn").addEventListener("click", async () => {
+    try {
+      await api("/api/logout", { method: "POST", allowUnauthorized: true });
+    } catch {
+      // Clear client view even if server already dropped the session.
+    }
+    handleSignedOut();
+    showToast("You have logged out.");
+  });
+
+  $("refresh-btn").addEventListener("click", () => loadGroups());
+
+  // Create group panel toggle & form
+  $("toggle-create-btn").addEventListener("click", () => {
+    setCreateOpen($("create-form-wrap").hidden);
+  });
+  $("create-cancel").addEventListener("click", () => setCreateOpen(false));
+
+  $("create-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const btn = $("create-submit");
+    btn.disabled = true;
+    showAlert($("create-error"), "");
+    try {
+      const data = await api("/api/groups", {
+        method: "POST",
+        body: {
+          name: $("create-name").value.trim(),
+          subject: $("create-subject").value.trim(),
+          meeting_time: $("create-time").value.trim(),
+          seats: Number($("create-seats").value),
+        },
+      });
+      $("create-form").reset();
+      $("create-seats").value = "5";
+      setCreateOpen(false);
+      showToast(`Created "${data.group.name}".`, "success");
+      await loadGroups();
+    } catch (err) {
+      showAlert($("create-error"), err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // Filter tabs
+  for (const tab of document.querySelectorAll(".filter-tab")) {
+    tab.addEventListener("click", () => {
+      state.filter = tab.dataset.filter;
+      for (const other of document.querySelectorAll(".filter-tab")) {
+        const active = other === tab;
+        other.classList.toggle("is-active", active);
+        other.setAttribute("aria-selected", String(active));
+      }
+      loadGroups();
+    });
+  }
+
+  // Debounced subject search + clear button
+  $("search-input").addEventListener("input", (event) => {
+    const value = event.target.value;
+    $("search-clear").hidden = !value;
+    window.clearTimeout(state.searchTimer);
+    state.searchTimer = window.setTimeout(() => {
+      state.subject = value;
+      loadGroups();
+    }, 220);
+  });
+
+  $("search-clear").addEventListener("click", () => {
+    state.subject = "";
+    $("search-input").value = "";
+    $("search-clear").hidden = true;
+    loadGroups();
+  });
+
+  // Sort selector
+  $("sort-select").addEventListener("change", (event) => {
+    state.sort = event.target.value;
+    loadGroups();
+  });
+
+  // Empty state CTA
+  $("empty-action-btn").addEventListener("click", (event) => {
+    if (event.currentTarget.dataset.mode === "reset") {
+      state.filter = "all";
+      state.subject = "";
+      $("search-input").value = "";
+      $("search-clear").hidden = true;
+      for (const tab of document.querySelectorAll(".filter-tab")) {
+        const active = tab.dataset.filter === "all";
+        tab.classList.toggle("is-active", active);
+        tab.setAttribute("aria-selected", String(active));
+      }
+      loadGroups();
+    } else {
+      setCreateOpen(true);
+    }
+  });
+
+  // Edit dialog
+  $("edit-close").addEventListener("click", () => $("edit-dialog").close());
+  $("edit-cancel").addEventListener("click", () => $("edit-dialog").close());
+  $("edit-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const btn = $("edit-submit");
+    btn.disabled = true;
+    showAlert($("edit-error"), "");
+    try {
+      await api(`/api/groups/${state.editingGroupId}`, {
+        method: "PUT",
+        body: {
+          name: $("edit-name").value.trim(),
+          subject: $("edit-subject").value.trim(),
+          meeting_time: $("edit-time").value.trim(),
+          seats: Number($("edit-seats").value),
+        },
+      });
+      $("edit-dialog").close();
+      showToast("Study group updated.", "success");
+      await loadGroups();
+    } catch (err) {
+      showAlert($("edit-error"), err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // Members dialog
+  $("members-close").addEventListener("click", () => $("members-dialog").close());
+
+  // Confirm dialog
+  $("confirm-cancel").addEventListener("click", () => {
+    state.pendingConfirmAction = null;
+    $("confirm-dialog").close();
+  });
+  $("confirm-ok").addEventListener("click", async () => {
+    const action = state.pendingConfirmAction;
+    state.pendingConfirmAction = null;
+    const btn = $("confirm-ok");
+    btn.disabled = true;
+    try {
+      $("confirm-dialog").close();
+      if (action) await action();
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
