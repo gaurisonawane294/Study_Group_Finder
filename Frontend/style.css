@@ -264,3 +264,9 @@ body {
   color: var(--danger);
   border-color: var(--danger-border);
 }
+
+.btn-danger-outline {
+  background: var(--surface);
+  color: var(--danger);
+  border-color: var(--danger-border);
+}
