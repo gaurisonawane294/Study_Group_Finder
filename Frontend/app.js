@@ -1,7 +1,7 @@
 // Study Group Finder frontend logic.
 // Strictly uses plain fetch() and safe DOM APIs (createElement / textContent).
 // Never uses innerHTML with user text.
-
+//app.js is created
 "use strict";
 
 const state = {
