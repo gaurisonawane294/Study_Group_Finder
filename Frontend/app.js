@@ -178,3 +178,150 @@ function setCreateOpen(open) {
     showAlert($("create-error"), "");
   }
 }
+
+
+function renderStats() {
+  const s = state.stats;
+  $("stat-total").textContent = String(s.total_groups);
+  $("stat-seats").textContent = String(s.total_open_seats);
+  $("stat-joined").textContent = String(s.joined_count);
+  $("stat-leading").textContent = String(s.leading_count);
+
+  $("count-all").textContent = String(s.total_groups);
+  $("count-open").textContent = String(s.open_groups_count);
+  $("count-joined").textContent = String(s.joined_count);
+  $("count-leading").textContent = String(s.leading_count);
+}
+
+function renderSubjectChips() {
+  const row = $("subject-chips");
+  row.replaceChildren();
+  if (state.subjects.length === 0) return;
+
+  const activeLower = state.subject.trim().toLowerCase();
+  for (const subject of state.subjects) {
+    const isActive = activeLower !== "" && activeLower === subject.toLowerCase();
+    const chip = makeEl("button", isActive ? "subject-chip is-active" : "subject-chip", subject);
+    chip.type = "button";
+    chip.addEventListener("click", () => {
+      const next = isActive ? "" : subject;
+      state.subject = next;
+      $("search-input").value = next;
+      $("search-clear").hidden = !next;
+      loadGroups();
+    });
+    row.appendChild(chip);
+  }
+}
+
+function buildGroupCard(group) {
+  const card = makeEl("article", "group-card");
+
+  // Top badges row
+  const top = makeEl("div", "card-top");
+  top.appendChild(makeEl("span", "subject-badge", group.subject));
+  if (group.is_leader) {
+    top.appendChild(makeEl("span", "role-badge is-leader", "You lead"));
+  } else if (group.is_member) {
+    top.appendChild(makeEl("span", "role-badge is-joined", "Joined"));
+  }
+  card.appendChild(top);
+
+  // Title & metadata
+  card.appendChild(makeEl("h3", "group-title", group.name));
+  const meta = makeEl("div", "group-meta");
+  meta.appendChild(makeEl("span", "", `Schedule: ${group.meeting_time}`));
+  meta.appendChild(makeEl("span", "", `Leader: ${group.leader_name}`));
+  card.appendChild(meta);
+
+  // Seat capacity bar
+  const capacity = makeEl("div", "capacity-wrap");
+  const labelRow = makeEl("div", "capacity-label");
+  labelRow.appendChild(
+    makeEl("span", "", `${group.member_count} / ${group.seats} seats filled`)
+  );
+  const isFull = group.seats_left === 0;
+  labelRow.appendChild(
+    makeEl(
+      "span",
+      isFull ? "is-full" : "",
+      isFull ? "Full" : `${group.seats_left} left`
+    )
+  );
+  const track = makeEl("div", "capacity-track");
+  const fillPercent = Math.min(100, Math.round((group.member_count / group.seats) * 100));
+  const fillClass = isFull
+    ? "capacity-fill is-full"
+    : fillPercent >= 75
+    ? "capacity-fill is-almost"
+    : "capacity-fill";
+  const fill = makeEl("div", fillClass);
+  fill.style.width = `${fillPercent}%`;
+  track.appendChild(fill);
+  capacity.append(labelRow, track);
+  card.appendChild(capacity);
+
+  // Card action buttons
+  const actions = makeEl("div", "card-actions");
+
+  const membersBtn = makeEl("button", "btn btn-ghost btn-sm", "Members");
+  membersBtn.type = "button";
+  membersBtn.addEventListener("click", () => openMembersDialog(group));
+  actions.appendChild(membersBtn);
+
+  if (group.is_leader) {
+    const editBtn = makeEl("button", "btn btn-outline btn-sm", "Edit");
+    editBtn.type = "button";
+    editBtn.addEventListener("click", () => openEditDialog(group));
+    actions.appendChild(editBtn);
+
+    const deleteBtn = makeEl("button", "btn btn-danger-outline btn-sm btn-main", "Delete");
+    deleteBtn.type = "button";
+    deleteBtn.addEventListener("click", () => confirmDeleteGroup(group));
+    actions.appendChild(deleteBtn);
+  } else if (group.is_member) {
+    const leaveBtn = makeEl("button", "btn btn-outline btn-sm btn-main", "Leave");
+    leaveBtn.type = "button";
+    leaveBtn.addEventListener("click", () => confirmLeaveGroup(group));
+    actions.appendChild(leaveBtn);
+  } else if (isFull) {
+    const fullBtn = makeEl("button", "btn btn-outline btn-sm btn-main", "Full");
+    fullBtn.type = "button";
+    fullBtn.disabled = true;
+    actions.appendChild(fullBtn);
+  } else {
+    const joinBtn = makeEl("button", "btn btn-primary btn-sm btn-main", "Join");
+    joinBtn.type = "button";
+    joinBtn.addEventListener("click", () => joinGroup(group, joinBtn));
+    actions.appendChild(joinBtn);
+  }
+
+  card.appendChild(actions);
+  return card;
+}
+
+function renderGroups() {
+  const grid = $("groups-grid");
+  const empty = $("empty-state");
+  grid.replaceChildren();
+
+  if (state.groups.length === 0) {
+    const hasFilters = state.subject.trim() !== "" || state.filter !== "all";
+    $("empty-title").textContent = hasFilters
+      ? "No matching study groups"
+      : "No study groups yet";
+    $("empty-text").textContent = hasFilters
+      ? "Try clearing your subject search or switching to the All tab."
+      : "Create the first study group so your classmates can join.";
+    const actionBtn = $("empty-action-btn");
+    actionBtn.textContent = hasFilters ? "Reset Filters" : "Create a Group";
+    actionBtn.dataset.mode = hasFilters ? "reset" : "create";
+    empty.hidden = false;
+    return;
+  }
+
+  empty.hidden = true;
+  for (const group of state.groups) {
+    grid.appendChild(buildGroupCard(group));
+  }
+}
