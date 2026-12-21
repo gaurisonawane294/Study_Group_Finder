@@ -646,3 +646,16 @@ function bindEvents() {
     }
   });
 }
+// ── Boot ────────────────────────────────────────────────────────────────────
+
+async function init() {
+  bindEvents();
+  try {
+    const data = await api("/api/me", { allowUnauthorized: true });
+    handleSignedIn(data.user);
+  } catch {
+    handleSignedOut();
+  }
+}
+
+init();
