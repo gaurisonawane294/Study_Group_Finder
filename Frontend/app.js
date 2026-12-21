@@ -325,3 +325,113 @@ function renderGroups() {
     grid.appendChild(buildGroupCard(group));
   }
 }
+
+async function loadGroups({ silent = false } = {}) {
+  if (!state.user) return;
+  const params = new URLSearchParams();
+  if (state.subject.trim()) params.set("subject", state.subject.trim());
+  params.set("filter", state.filter);
+  params.set("sort", state.sort);
+
+  try {
+    const data = await api(`/api/groups?${params.toString()}`);
+    state.groups = data.groups || [];
+    state.subjects = data.subjects || [];
+    state.stats = data.stats || state.stats;
+
+    showAlert($("list-error"), "");
+    setSyncStatus(true, `Synced ${formatTimeNow()}`);
+    renderStats();
+    renderSubjectChips();
+    renderGroups();
+  } catch (err) {
+    if (!silent) showAlert($("list-error"), err.message);
+  }
+}
+
+async function joinGroup(group, button) {
+  button.disabled = true;
+  try {
+    await api(`/api/groups/${group.id}/join`, { method: "POST" });
+    showToast(`Joined "${group.name}".`, "success");
+    await loadGroups();
+  } catch (err) {
+    showToast(err.message, "error");
+    await loadGroups({ silent: true });
+  }
+}
+
+function openConfirmDialog({ title, message, confirmLabel, onConfirm }) {
+  $("confirm-title").textContent = title;
+  $("confirm-message").textContent = message;
+  $("confirm-ok").textContent = confirmLabel;
+  state.pendingConfirmAction = onConfirm;
+  $("confirm-dialog").showModal();
+}
+
+function confirmLeaveGroup(group) {
+  openConfirmDialog({
+    title: "Leave study group?",
+    message: `Your seat in "${group.name}" will open up for another classmate.`,
+    confirmLabel: "Leave Group",
+    onConfirm: async () => {
+      await api(`/api/groups/${group.id}/leave`, { method: "POST" });
+      showToast(`Left "${group.name}".`, "success");
+      await loadGroups();
+    },
+  });
+}
+
+function confirmDeleteGroup(group) {
+  openConfirmDialog({
+    title: "Delete study group?",
+    message: `This permanently deletes "${group.name}" and removes all members from it.`,
+    confirmLabel: "Delete Group",
+    onConfirm: async () => {
+      await api(`/api/groups/${group.id}`, { method: "DELETE" });
+      showToast(`Deleted "${group.name}".`, "success");
+      await loadGroups();
+    },
+  });
+}
+
+function openEditDialog(group) {
+  state.editingGroupId = group.id;
+  $("edit-name").value = group.name;
+  $("edit-subject").value = group.subject;
+  $("edit-time").value = group.meeting_time;
+  $("edit-seats").value = String(group.seats);
+  $("edit-seats").min = String(Math.max(1, group.member_count));
+  showAlert($("edit-error"), "");
+  $("edit-dialog").showModal();
+}
+
+async function openMembersDialog(group) {
+  $("members-title").textContent = group.name;
+  $("members-subtitle").textContent = `${group.subject} · ${group.member_count} / ${group.seats} seats filled`;
+  $("members-list").replaceChildren(makeEl("li", "member-item", "Loading members..."));
+  showAlert($("members-error"), "");
+  $("members-dialog").showModal();
+
+  try {
+    const data = await api(`/api/groups/${group.id}/members`);
+    const list = $("members-list");
+    list.replaceChildren();
+    for (const member of data.members || []) {
+      const item = makeEl("li", "member-item");
+      item.appendChild(makeEl("span", "", member.name));
+      const tags = makeEl("div", "member-tags");
+      if (member.is_leader) {
+        tags.appendChild(makeEl("span", "role-badge is-leader", "Leader"));
+      }
+      if (member.is_you) {
+        tags.appendChild(makeEl("span", "role-badge is-joined", "You"));
+      }
+      item.appendChild(tags);
+      list.appendChild(item);
+    }
+  } catch (err) {
+    $("members-list").replaceChildren();
+    showAlert($("members-error"), err.message);
+  }
+}
